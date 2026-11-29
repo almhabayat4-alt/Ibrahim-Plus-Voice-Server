@@ -1,22 +1,21 @@
 {
   "name": "ibrahim-plus-voice-server",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Ibrahim Plus Group Voice Chat Server",
-  "main": "server (1).js",
+  "type": "module",
+  "description": "Ibrahim Plus Group Voice Server",
+  "main": "server.js",
   "scripts": {
-    "start": "node \"server (1).js\""
+    "start": "node server.js"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
     "express": "^4.21.2",
-    "socket.io": "^4.8.1"
+    "livekit-server-sdk": "^2.20.1",
+    "cors": "^2.8.5",
+    "helmet": "^8.1.0",
+    "express-rate-limit": "^7.5.0"
   }
 }
-07:41:39 PM
-}
-07:41:39 PM
-07:41:39 PM
-Node.js v26.13.1
