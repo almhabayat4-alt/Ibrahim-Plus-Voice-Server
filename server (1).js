@@ -10,28 +10,15 @@ const PORT = process.env.PORT || 3000;
 
 app.set("trust proxy", 1);
 
+app.use(cors({
+  origin: true,
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type"]
+}));
+
 app.use(helmet());
 app.use(express.json({ limit: "20kb" }));
 
-// السماح لمصدر التطبيق فقط
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
-  .split(",")
-  .map(x => x.trim())
-  .filter(Boolean);
-
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin) return callback(null, true);
-
-    if (allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
-    return callback(new Error("Origin not allowed"));
-  }
-}));
-
-// فحص السيرفر
 app.get("/", (req, res) => {
   res.json({
     name: "Ibrahim Plus Voice Server",
@@ -44,22 +31,15 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-// تحديد عدد طلبات إصدار الرموز
 const tokenLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 10,
   standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: "Too many requests. Try again later."
-  }
+  legacyHeaders: false
 });
 
-// إصدار رمز دخول صوتي مؤقت
 app.post("/api/token", tokenLimiter, async (req, res) => {
   try {
-    const { room, name } = req.body || {};
-
     const apiKey = process.env.LIVEKIT_API_KEY;
     const apiSecret = process.env.LIVEKIT_API_SECRET;
     const livekitUrl = process.env.LIVEKIT_URL;
@@ -70,31 +50,27 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
       });
     }
 
-    // تنظيف اسم المستخدم
-    const displayName = String(name || "")
+    const name = String(req.body?.name || "")
       .replace(/[<>]/g, "")
-      .replace(/[\u0000-\u001F\u007F]/g, "")
       .trim()
       .slice(0, 30);
 
-    // تنظيف اسم الغرفة
-    const roomName = String(room || "")
+    const room = String(req.body?.room || "")
       .trim()
       .slice(0, 40);
 
-    if (displayName.length < 2) {
+    if (name.length < 2) {
       return res.status(400).json({
         error: "Name must contain at least 2 characters"
       });
     }
 
-    if (!/^[a-zA-Z0-9_-]+$/.test(roomName)) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(room)) {
       return res.status(400).json({
         error: "Invalid room name"
       });
     }
 
-    // إنشاء هوية عشوائية لا يستطيع المستخدم انتحالها
     const identity = randomUUID();
 
     const token = new AccessToken(apiKey, apiSecret, {
@@ -102,11 +78,11 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
       ttl: "10m"
     });
 
-    token.name = displayName;
+    token.name = name;
 
     token.addGrant({
       roomJoin: true,
-      room: roomName,
+      room,
       canPublish: true,
       canSubscribe: true
     });
@@ -116,36 +92,26 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
     return res.json({
       serverUrl: livekitUrl,
       participantToken,
-      room: roomName,
+      room,
       identity,
-      name: displayName
+      name
     });
 
   } catch (error) {
-    console.error("Token error:", error.message);
-
+    console.error("Token error:", error);
     return res.status(500).json({
       error: "Unable to create voice token"
     });
   }
 });
 
-// معالجة الأخطاء
 app.use((err, req, res, next) => {
-  if (err.message === "Origin not allowed") {
-    return res.status(403).json({
-      error: "Origin not allowed"
-    });
-  }
-
   console.error(err);
-
   res.status(500).json({
     error: "Internal server error"
   });
 });
 
-// تشغيل السيرفر
 app.listen(PORT, "0.0.0.0", () => {
   console.log("Ibrahim Plus Voice Server running on " + PORT);
 });
