@@ -1,146 +1,20 @@
-==> Cloning from https://github.com/almhabayat4-alt/Ibrahim-Plus-Voice-Server
-07:41:12 PM
-==> Checking out commit 7b9823b4fb00ad61ccaaebb07dc008f7514d7d99 in branch main
-07:41:12 PM
-==> Requesting Node.js version >=20
-07:41:13 PM
-==> Using Node.js version 26.13.1 via /opt/render/project/src/package.json
-07:41:13 PM
-==> Docs on specifying a Node.js version: https://render.com/docs/node-version
-07:41:13 PM
-==> Installing Node.js version 26.13.1...
-07:41:13 PM
-==> Running build command 'yarn'...
-07:41:14 PM
-yarn install v1.22.22
-07:41:14 PM
-info No lockfile found.
-07:41:14 PM
-[1/5] Validating package.json...
-07:41:14 PM
-[2/5] Resolving packages...
-07:41:14 PM
-[3/5] Fetching packages...
-07:41:15 PM
-[4/5] Linking dependencies...
-07:41:15 PM
-[5/5] Building fresh packages...
-07:41:15 PM
-success Saved lockfile.
-07:41:15 PM
-Done in 1.12s.
-07:41:16 PM
-==> Uploading build...
-07:41:20 PM
-==> Uploaded in 2.6s. Compression took 0.7s
-07:41:20 PM
-==> Build successful 🎉
-07:41:21 PM
-==> Deploying...
-07:41:21 PM
-==> Setting WEB_CONCURRENCY=1 by default, based on available CPUs in the instance
-07:41:30 PM
-==> Running 'npm start'
-07:41:31 PM
-07:41:31 PM
-> ibrahim-plus-voice-server@1.0.0 start
-07:41:31 PM
-> node "server (1).js"
-07:41:31 PM
-07:41:32 PM
-node:internal/modules/cjs/loader:1607
-07:41:32 PM
-  throw err;
-07:41:32 PM
-  ^
-07:41:32 PM
-07:41:32 PM
-Error: Cannot find module 'socket.io'
-07:41:32 PM
-Require stack:
-07:41:32 PM
-- /opt/render/project/src/server (1).js
-07:41:32 PM
-    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
-07:41:32 PM
-    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
-07:41:32 PM
-    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
-07:41:32 PM
-    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
-07:41:32 PM
-    at Module._load (node:internal/modules/cjs/loader:1370:5)
-07:41:32 PM
-    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
-07:41:32 PM
-    at Module.require (node:internal/modules/cjs/loader:1713:12)
-07:41:32 PM
-    at require (node:internal/modules/helpers:318:16)
-07:41:32 PM
-    at Object.<anonymous> (/opt/render/project/src/server (1).js:3:20)
-07:41:32 PM
-    at Module._compile (node:internal/modules/cjs/loader:1968:14) {
-07:41:32 PM
-  code: 'MODULE_NOT_FOUND',
-07:41:32 PM
-  requireStack: [ '/opt/render/project/src/server (1).js' ]
-07:41:32 PM
+{
+  "name": "ibrahim-plus-voice-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ibrahim Plus Group Voice Chat Server",
+  "main": "server (1).js",
+  "scripts": {
+    "start": "node \"server (1).js\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
 }
-07:41:32 PM
-07:41:32 PM
-Node.js v26.13.1
-07:41:34 PM
-==> Exited with status 1
-07:41:34 PM
-==> Common ways to troubleshoot your deploy: https://render.com/docs/troubleshooting-deploys
-07:41:34 PM
-==> Instance srv-dc65b8ui0phs73fs0q9g-wrmb2 restarted
-07:41:37 PM
-==> Running 'npm start'
-07:41:38 PM
-07:41:38 PM
-> ibrahim-plus-voice-server@1.0.0 start
-07:41:38 PM
-> node "server (1).js"
-07:41:38 PM
-07:41:39 PM
-node:internal/modules/cjs/loader:1607
-07:41:39 PM
-  throw err;
-07:41:39 PM
-  ^
-07:41:39 PM
-07:41:39 PM
-Error: Cannot find module 'socket.io'
-07:41:39 PM
-Require stack:
-07:41:39 PM
-- /opt/render/project/src/server (1).js
-07:41:39 PM
-    at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
-07:41:39 PM
-    at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
-07:41:39 PM
-    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
-07:41:39 PM
-    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
-07:41:39 PM
-    at Module._load (node:internal/modules/cjs/loader:1370:5)
-07:41:39 PM
-    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
-07:41:39 PM
-    at Module.require (node:internal/modules/cjs/loader:1713:12)
-07:41:39 PM
-    at require (node:internal/modules/helpers:318:16)
-07:41:39 PM
-    at Object.<anonymous> (/opt/render/project/src/server (1).js:3:20)
-07:41:39 PM
-    at Module._compile (node:internal/modules/cjs/loader:1968:14) {
-Menu
-07:41:39 PM
-  code: 'MODULE_NOT_FOUND',
-07:41:39 PM
-  requireStack: [ '/opt/render/project/src/server (1).js' ]
 07:41:39 PM
 }
 07:41:39 PM
