@@ -1,48 +1,23 @@
 # Ibrahim Plus Voice Server
 
-خادم خاص بالدردشة الصوتية الجماعية.
-
-## الخدمات
-- إدارة غرف الدردشة الصوتية.
-- استقبال اتصالات الأعضاء.
-- تمرير إشارات WebRTC.
-- إدارة دخول وخروج الأعضاء.
-- دعم حتى 100 عضو في الغرفة كحد برمجي أولي.
-
-## الملفات
-- server.js
-- package.json
-- README.md
-
-## التثبيت
-
-```bash
+## Installation
 npm install
-```
 
-## التشغيل
-
-```bash
+## Start
 npm start
-```
 
-## Render
+## Environment Variables
+- LIVEKIT_URL
+- LIVEKIT_API_KEY
+- LIVEKIT_API_SECRET
+- TOKEN_API_KEY
+- ALLOWED_ORIGINS
 
-Build Command:
-```bash
-npm install
-```
+## Health Check
+GET /api/health
 
-Start Command:
-```bash
-npm start
-```
-
-## اختبار الخادم
-
-```text
-/api/health
-```
+## Voice Token
+POST /api/token
 
 ## ملاحظة
 هذا خادم إشارات واتصال WebRTC فقط.
