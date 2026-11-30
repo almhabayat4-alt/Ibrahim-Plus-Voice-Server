@@ -84,7 +84,10 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
       roomJoin: true,
       room,
       canPublish: true,
-      canSubscribe: true
+      canSubscribe: true,
+
+      // السماح للعضو بتحديث صورته وبياناته الشخصية
+      canUpdateOwnMetadata: true
     });
 
     const participantToken = await token.toJwt();
@@ -99,6 +102,7 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
 
   } catch (error) {
     console.error("Token error:", error);
+
     return res.status(500).json({
       error: "Unable to create voice token"
     });
@@ -107,11 +111,14 @@ app.post("/api/token", tokenLimiter, async (req, res) => {
 
 app.use((err, req, res, next) => {
   console.error(err);
+
   res.status(500).json({
     error: "Internal server error"
   });
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log("Ibrahim Plus Voice Server running on " + PORT);
-});
+  console.log(
+    "Ibrahim Plus Voice Server running on " + PORT
+  );
+});+
