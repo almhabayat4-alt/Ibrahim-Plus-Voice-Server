@@ -1,9 +1,10 @@
+
 {
   "name": "ibrahim-plus-voice-server",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "Ibrahim Plus Group Voice Server",
+  "description": "Ibrahim Plus Voice and Chat Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -16,6 +17,7 @@
     "livekit-server-sdk": "^2.20.1",
     "cors": "^2.8.5",
     "helmet": "^8.1.0",
-    "express-rate-limit": "^7.5.0"
+    "express-rate-limit": "^7.5.0",
+    "socket.io": "^4.8.1"
   }
 }
