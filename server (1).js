@@ -4,308 +4,412 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { AccessToken } from "livekit-server-sdk";
-import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 const app = express();
-const httpServer = createServer(app);
+const server = createServer(app);
 const PORT = process.env.PORT || 3000;
-const MAX_MEDIA_SIZE = 15 * 1024 * 1024;
+const DATA_DIR = process.env.DATA_DIR || "./data";
+const STORE_FILE = path.join(DATA_DIR, "chat-store.json");
 
 app.set("trust proxy", 1);
-app.use(cors({ origin: true, methods: ["GET", "POST", "OPTIONS"] }));
-app.use(helmet());
-app.use(express.json({ limit: "20kb" }));
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN?.split(",") || true }));
+app.use(express.json({ limit: "20mb" }));
+app.use(express.static("public"));
+app.use("/api/", rateLimit({
+  windowMs: 60000,
+  limit: 60
+}));
 
-const io = new Server(httpServer, {
-  cors: { origin: true, methods: ["GET", "POST"] },
-  maxHttpBufferSize: MAX_MEDIA_SIZE + 1024 * 1024
-});
+let db = {
+  messages: [],
+  preferences: {},
+  blocks: {}
+};
 
-const members = new Map();
+let saveQueue = Promise.resolve();
 
-const backgrounds = [
-  "gold", "purple", "blue", "rose", "green"
-];
+async function saveDB() {
+  const data = JSON.stringify(db);
 
-function cleanText(value, max = 2000) {
-  return String(value || "")
+  saveQueue = saveQueue.then(async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const temp = STORE_FILE + ".tmp";
+    await fs.writeFile(temp, data);
+    await fs.rename(temp, STORE_FILE);
+  });
+
+  return saveQueue;
+}
+
+async function loadDB() {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+
+  try {
+    db = JSON.parse(await fs.readFile(STORE_FILE, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    await saveDB();
+  }
+
+  if (!Array.isArray(db.messages)) db.messages = [];
+  if (!db.preferences) db.preferences = {};
+  if (!db.blocks) db.blocks = {};
+}
+
+function clean(v, max = 4000) {
+  return String(v ?? "")
     .replace(/[<>]/g, "")
     .trim()
     .slice(0, max);
 }
 
-function validRoom(value) {
-  return /^[a-zA-Z0-9_-]{1,40}$/.test(String(value || ""));
+function validId(v) {
+  return /^[a-zA-Z0-9_-]{12,80}$/.test(String(v || ""));
 }
 
-function safeFileName(value) {
-  return String(value || "media")
-    .replace(/[^\w.\-\u0600-\u06FF]/g, "_")
-    .slice(0, 100);
+function privateOpen(id) {
+  return db.preferences[id]?.privateOpen !== false;
 }
 
-function roomMembers(room) {
-  return [...members.entries()]
-    .filter(([id, m]) => m.room === room)
-    .map(([id, m]) => ({
-      id,
-      name: m.name,
-      privateOpen: m.privateOpen,
-      background: m.background
-    }));
+function blocked(from, to) {
+  return (db.blocks[to] || []).includes(from) ||
+         (db.blocks[from] || []).includes(to);
 }
 
-function updateMembers(room) {
-  io.to("chat:" + room).emit(
-    "chat:members:update",
-    roomMembers(room)
-  );
+function ack(fn, result) {
+  if (typeof fn === "function") fn(result);
 }
-
-app.get("/", (req, res) => {
-  res.json({
-    name: "Ibrahim Plus Server",
-    status: "running",
-    services: ["LiveKit", "Socket.IO Chat", "Private Chat"]
-  });
-});
 
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", members: members.size });
+  res.json({ ok: true, service: "Ibrahim Plus" });
 });
 
-const tokenLimiter = rateLimit({
-  windowMs: 60000,
-  limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false
-});
-
-app.post("/api/token", tokenLimiter, async (req, res) => {
+// LiveKit voice token endpoint
+app.post("/api/token", async (req, res) => {
   try {
-    const apiKey = process.env.LIVEKIT_API_KEY;
-    const apiSecret = process.env.LIVEKIT_API_SECRET;
-    const livekitUrl = process.env.LIVEKIT_URL;
+    if (
+      process.env.TOKEN_API_KEY &&
+      req.headers["x-api-key"] !== process.env.TOKEN_API_KEY
+    ) {
+      return res.status(401).json({ error: "غير مصرح" });
+    }
 
-    if (!apiKey || !apiSecret || !livekitUrl) {
+    if (!process.env.LIVEKIT_API_KEY ||
+        !process.env.LIVEKIT_API_SECRET) {
       return res.status(503).json({
-        error: "Server configuration incomplete"
+        error: "إعدادات LiveKit غير مكتملة"
       });
     }
 
-    const name = cleanText(req.body?.name, 30);
-    const room = String(req.body?.room || "").trim().slice(0, 40);
+    const roomName = clean(req.body.roomName, 80);
+    const participantName = clean(req.body.participantName, 40);
 
-    if (name.length < 2 || !validRoom(room)) {
-      return res.status(400).json({ error: "Invalid name or room" });
+    if (!roomName || !participantName) {
+      return res.status(400).json({ error: "بيانات ناقصة" });
     }
 
-    const identity = randomUUID();
+    const token = new AccessToken(
+      process.env.LIVEKIT_API_KEY,
+      process.env.LIVEKIT_API_SECRET,
+      {
+        identity: participantName + "-" + randomUUID().slice(0, 8),
+        name: participantName,
+        ttl: "10m"
+      }
+    );
 
-    const token = new AccessToken(apiKey, apiSecret, {
-      identity,
-      ttl: "10m"
-    });
-
-    token.name = name;
     token.addGrant({
       roomJoin: true,
-      room,
+      room: roomName,
       canPublish: true,
-      canSubscribe: true,
-      canUpdateOwnMetadata: true
+      canSubscribe: true
     });
 
     res.json({
-      serverUrl: livekitUrl,
-      participantToken: await token.toJwt(),
-      room,
-      identity,
-      name
+      token: await token.toJwt(),
+      url: process.env.LIVEKIT_URL || process.env.LIVEKIT_HOST
     });
-  } catch (error) {
-    console.error("Token error:", error);
-    res.status(500).json({ error: "Unable to create voice token" });
+
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "خطأ في إنشاء الرمز" });
   }
 });
 
+const io = new Server(server, {
+  cors: {
+    origin: process.env.ALLOWED_ORIGIN?.split(",") || true,
+    methods: ["GET", "POST"]
+  },
+  maxHttpBufferSize: 18 * 1024 * 1024
+});
+
+const online = new Map();
+
+function members(room) {
+  return [...online.values()]
+    .filter(u => u.room === room)
+    .map(u => ({
+      userId: u.userId,
+      name: u.name,
+      privateOpen: privateOpen(u.userId)
+    }));
+}
+
 io.on("connection", socket => {
-  socket.on("chat:join", (data, callback) => {
-    const room = String(data?.room || "");
-    const name = cleanText(data?.name, 30);
 
-    if (!validRoom(room) || name.length < 2) {
-      callback?.({ ok: false, error: "Invalid room or name" });
-      return;
+  // دخول العضو
+  socket.on("chat:join", (data = {}, done) => {
+    const userId = validId(data.userId) ? data.userId : "";
+    const name = clean(data.name, 40);
+    const room = clean(data.room || "general", 80);
+
+    if (!userId || !name) {
+      return ack(done, {
+        ok: false,
+        error: "بيانات الدخول غير صحيحة"
+      });
     }
 
-    if (socket.chatRoom) {
-      socket.leave("chat:" + socket.chatRoom);
-      members.delete(socket.id);
-      updateMembers(socket.chatRoom);
+    const old = online.get(userId);
+
+    if (old && old.socketId !== socket.id) {
+      io.to(old.socketId).emit("chat:session-replaced");
+      const oldSocket = io.sockets.sockets.get(old.socketId);
+      if (oldSocket) oldSocket.disconnect(true);
     }
 
-    socket.chatRoom = room;
-    socket.chatName = name;
-
-    members.set(socket.id, {
+    const user = {
+      userId,
       name,
       room,
-      privateOpen: false,
-      background: "gold"
+      socketId: socket.id
+    };
+
+    online.set(userId, user);
+    socket.data.user = user;
+    socket.join(room);
+
+    io.to(room).emit("chat:members", members(room));
+
+    socket.emit("chat:preferences", {
+      privateOpen: privateOpen(userId)
     });
 
-    socket.join("chat:" + room);
-
-    callback?.({ ok: true, room, socketId: socket.id });
-
-    updateMembers(room);
+    ack(done, {
+      ok: true,
+      user: {
+        userId,
+        name,
+        privateOpen: privateOpen(userId)
+      },
+      members: members(room)
+    });
   });
 
-  socket.on("chat:settings", (data, callback) => {
-    const member = members.get(socket.id);
+  // فتح وإغلاق الخاص
+  socket.on("chat:privacy:set", async (data = {}, done) => {
+    const user = socket.data.user;
+    if (!user) return ack(done, { ok: false });
 
-    if (!member) {
-      callback?.({ ok: false, error: "Join first" });
-      return;
-    }
-
-    member.privateOpen = data?.privateOpen === true;
-
-    if (backgrounds.includes(data?.background)) {
-      member.background = data.background;
-    }
-
-    updateMembers(member.room);
-    callback?.({ ok: true });
-  });
-
-  socket.on("chat:message", (data, callback) => {
-    const member = members.get(socket.id);
-
-    if (!member) {
-      callback?.({ ok: false, error: "Join first" });
-      return;
-    }
-
-    const text = cleanText(data?.text, 2000);
-
-    if (!text) {
-      callback?.({ ok: false, error: "Empty message" });
-      return;
-    }
-
-    const message = {
-      id: randomUUID(),
-      type: "text",
-      sender: member.name,
-      senderId: socket.id,
-      text,
-      time: new Date().toISOString()
+    db.preferences[user.userId] = {
+      privateOpen: data.privateOpen === true
     };
 
-    io.to("chat:" + member.room).emit("chat:new-message", message);
-    callback?.({ ok: true });
-  });
+    try {
+      await saveDB();
 
-  socket.on("chat:media", (data, callback) => {
-    const member = members.get(socket.id);
-
-    if (!member) {
-      callback?.({ ok: false, error: "Join first" });
-      return;
-    }
-
-    const file = data?.file;
-    const mime = String(data?.mime || "");
-
-    if (
-      !mime.startsWith("image/") &&
-      !mime.startsWith("video/")
-    ) {
-      callback?.({ ok: false, error: "Unsupported file" });
-      return;
-    }
-
-    if (!Buffer.isBuffer(file) || !file.length || file.length > MAX_MEDIA_SIZE) {
-      callback?.({ ok: false, error: "File must be 15MB or less" });
-      return;
-    }
-
-    const message = {
-      id: randomUUID(),
-      type: mime.startsWith("image/") ? "image" : "video",
-      sender: member.name,
-      senderId: socket.id,
-      fileName: safeFileName(data?.fileName),
-      mime,
-      size: file.length,
-      file,
-      time: new Date().toISOString()
-    };
-
-    io.to("chat:" + member.room).emit("chat:new-media", message);
-    callback?.({ ok: true });
-  });
-
-  // رسالة خاصة: لا تصل إلا للطرفين
-  socket.on("chat:private:message", (data, callback) => {
-    const sender = members.get(socket.id);
-    const targetId = String(data?.targetId || "");
-    const target = members.get(targetId);
-    const text = cleanText(data?.text, 2000);
-
-    if (!sender || !target || !text) {
-      callback?.({ ok: false, error: "Invalid private message" });
-      return;
-    }
-
-    if (sender.room !== target.room || targetId === socket.id) {
-      callback?.({ ok: false, error: "Member unavailable" });
-      return;
-    }
-
-    if (!target.privateOpen) {
-      callback?.({
-        ok: false,
-        error: "هذا العضو أغلق استقبال الرسائل الخاصة"
+      io.emit("chat:user-status", {
+        userId: user.userId,
+        name: user.name,
+        privateOpen: privateOpen(user.userId)
       });
-      return;
+
+      ack(done, {
+        ok: true,
+        privateOpen: privateOpen(user.userId)
+      });
+    } catch {
+      ack(done, { ok: false, error: "تعذر حفظ الإعداد" });
+    }
+  });
+
+  // حظر عضو
+  socket.on("chat:block", async (data = {}, done) => {
+    const user = socket.data.user;
+    const target = validId(data.targetUserId) ? data.targetUserId : "";
+
+    if (!user || !target || target === user.userId) {
+      return ack(done, { ok: false });
+    }
+
+    const list = new Set(db.blocks[user.userId] || []);
+    list.add(target);
+    db.blocks[user.userId] = [...list];
+
+    try {
+      await saveDB();
+      ack(done, { ok: true });
+    } catch {
+      ack(done, { ok: false });
+    }
+  });
+
+  // فك الحظر
+  socket.on("chat:unblock", async (data = {}, done) => {
+    const user = socket.data.user;
+    const target = validId(data.targetUserId) ? data.targetUserId : "";
+
+    if (!user || !target) return ack(done, { ok: false });
+
+    db.blocks[user.userId] =
+      (db.blocks[user.userId] || []).filter(id => id !== target);
+
+    try {
+      await saveDB();
+      ack(done, { ok: true });
+    } catch {
+      ack(done, { ok: false });
+    }
+  });
+
+  // سجل محادثة خاصة
+  socket.on("chat:history", (data = {}, done) => {
+    const user = socket.data.user;
+    const target = validId(data.targetUserId)
+      ? data.targetUserId : "";
+
+    if (!user || !target || target === user.userId) {
+      return ack(done, { ok: false });
+    }
+
+    const messages = db.messages.filter(m =>
+      m.fromId === user.userId && m.toId === target ||
+      m.fromId === target && m.toId === user.userId
+    ).slice(-100);
+
+    ack(done, { ok: true, messages });
+  });
+
+  // إرسال رسالة عامة أو خاصة
+  socket.on("chat:message", async (data = {}, done) => {
+    const user = socket.data.user;
+    if (!user) return ack(done, { ok: false });
+
+    const text = clean(data.text);
+    const scope = data.scope === "private" ? "private" : "public";
+    const type = ["text", "image", "video"].includes(data.type)
+      ? data.type : "text";
+    const media = typeof data.media === "string" ? data.media : "";
+
+    if (type === "text" && !text) {
+      return ack(done, { ok: false, error: "اكتب رسالة" });
+    }
+
+    if (type !== "text") {
+      const allowed = type === "image"
+        ? /^data:image\/(jpeg|jpg|png|gif|webp);base64,/i
+        : /^data:video\/(mp4|webm|quicktime);base64,/i;
+
+      if (!allowed.test(media) ||
+          Math.floor(media.length * 0.75) > 15 * 1024 * 1024) {
+        return ack(done, {
+          ok: false,
+          error: "الملف غير صالح أو أكبر من 15 ميجابايت"
+        });
+      }
+    }
+
+    if (scope === "private") {
+      const toId = validId(data.toId) ? data.toId : "";
+
+      if (!toId || toId === user.userId) {
+        return ack(done, { ok: false, error: "اختر عضواً صحيحاً" });
+      }
+
+      if (!privateOpen(toId)) {
+        return ack(done, {
+          ok: false,
+          error: "هذا العضو أغلق الرسائل الخاصة"
+        });
+      }
+
+      if (blocked(user.userId, toId)) {
+        return ack(done, {
+          ok: false,
+          error: "لا يمكن إرسال رسالة لهذا العضو"
+        });
+      }
+
+      const message = {
+        id: randomUUID(),
+        type: "private",
+        contentType: type,
+        fromId: user.userId,
+        fromName: user.name,
+        toId,
+        text,
+        media,
+        createdAt: new Date().toISOString()
+      };
+
+      db.messages.push(message);
+      db.messages = db.messages.slice(-5000);
+
+      try {
+        await saveDB();
+      } catch {
+        return ack(done, {
+          ok: false,
+          error: "تعذر حفظ الرسالة"
+        });
+      }
+
+      const recipient = online.get(toId);
+      if (recipient) {
+        io.to(recipient.socketId).emit("chat:private-message", message);
+      }
+
+      socket.emit("chat:private-message", message);
+      return ack(done, { ok: true, id: message.id });
     }
 
     const message = {
       id: randomUUID(),
-      sender: sender.name,
-      senderId: socket.id,
-      targetId,
+      type: "public",
+      contentType: type,
+      fromId: user.userId,
+      fromName: user.name,
+      room: user.room,
       text,
-      time: new Date().toISOString()
+      media,
+      createdAt: new Date().toISOString()
     };
 
-    io.to(socket.id).emit("chat:private:new", message);
-    io.to(targetId).emit("chat:private:new", message);
-
-    callback?.({ ok: true });
+    io.to(user.room).emit("chat:public-message", message);
+    ack(done, { ok: true, id: message.id });
   });
 
   socket.on("disconnect", () => {
-    const member = members.get(socket.id);
+    const user = socket.data.user;
+    if (!user) return;
 
-    if (member) {
-      const room = member.room;
-      members.delete(socket.id);
-      updateMembers(room);
+    if (online.get(user.userId)?.socketId === socket.id) {
+      online.delete(user.userId);
     }
+
+    io.to(user.room).emit("chat:members", members(user.room));
   });
 });
 
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({ error: "Internal server error" });
-});
+await loadDB();
 
-httpServer.listen(PORT, "0.0.0.0", () => {
-  console.log("Ibrahim Plus Server running on " + PORT);
+server.listen(PORT, () => {
+  console.log("Ibrahim Plus online on port " + PORT);
 });
